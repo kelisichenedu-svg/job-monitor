@@ -6,7 +6,8 @@
   "provinces": 4,
   "updatedAt": "2026-11-29 03:38:42",
   "sourcesActive": 12,
-  "stale": false,
+  "stale": true,
   "highMatch": 11,
-  "coreDirection": 54
+  "coreDirection": 54,
+  "staleAt": "2026-11-30 04:06:55"
 }
