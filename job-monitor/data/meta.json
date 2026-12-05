@@ -1,5 +1,5 @@
 {
-  "total": 1717,
+  "total": 1735,
   "new": 1,
   "expiredRemoved": 0,
   "noiseRemoved": 1046,
@@ -8,5 +8,7 @@
   "sourcesActive": 12,
   "stale": false,
   "highMatch": 11,
-  "coreDirection": 55
+  "coreDirection": 55,
+  "manualPatchAt": "2026-12-06 01:35:26",
+  "manualPatchCount": 18
 }

@@ -85,6 +85,7 @@ input[type=search]{flex:1;min-width:150px}
 .b-purple{background:linear-gradient(135deg,#7C3AED,#6366F1)}
 .b-cyan{background:linear-gradient(135deg,#0891B2,#06B6D4)}
 .b-teal{background:linear-gradient(135deg,#14B8A6,#22D3EE)}
+.b-indigo{background:linear-gradient(135deg,#4F46E5,#818CF8)}
 
 /* ---------- 分组标题 ---------- */
 .gtitle{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;margin:18px 0 10px;color:var(--ink)}
@@ -216,6 +217,7 @@ footer{border-top:1px solid var(--line);margin-top:32px;padding:20px 0 32px;font
     <div class="frow">
       <div class="fgroup"><label>省份</label><select id="fProvince"><option value="">全部</option></select></div>
       <div class="fgroup"><label>类别</label><select id="fCategory"><option value="">全部</option></select></div>
+      <div class="fgroup"><label>岗位类型</label><select id="fJobType"><option value="">全部</option></select></div>
       <div class="fgroup"><label>匹配度</label><select id="fMatch"><option value="">全部</option></select></div>
       <input type="search" id="fKeyword" placeholder="搜索单位 / 岗位 / 方向">
       <button class="link-btn" onclick="resetFilters()">重置</button>
@@ -282,6 +284,7 @@ function svg(name, size, color, sw){
 var TABS = [
   {k:'featured', n:'今日推荐',  i:'fire',     c:'b-blue',   d:'按你的背景（肿瘤学博士）自动挑选的高价值岗位，仅含广东/福建地区'},
   {k:'fav',      n:'我的收藏',  i:'star',     c:'b-amber',  d:'你收藏的岗位，仅保存在本机浏览器，不会上传'},
+  {k:'clinical', n:'临床博士后', i:'hospital', c:'b-indigo', d:'临床 / 医学方向博士后岗位，优先肿瘤相关，覆盖粤闽浙苏'},
   {k:'sz',       n:'深圳专区',  i:'pin',      c:'b-cyan',   d:'深圳本地岗位，地域优先级最高'},
   {k:'first',    n:'第一志愿',  i:'cup',      c:'b-rose',   d:'三甲医院与高校正式岗位，要求博士学历，平台与稳定性最优'},
   {k:'second',   n:'第二志愿',  i:'school',   c:'b-orange', d:'二甲医院、专科院校、事业单位，门槛相对友好'},
@@ -294,7 +297,7 @@ var TABS = [
 
 /* ================= 状态与阈值 ================= */
 var PAGE_STEP = 60;   // 每屏渲染条数，避免几百张卡片一次性进 DOM 拖慢手机
-var state = {tab:'featured', province:'', category:'', match:'', kw:'', open:{}, limit:PAGE_STEP};
+var state = {tab:'featured', province:'', category:'', jobType:'', match:'', kw:'', open:{}, limit:PAGE_STEP};
 var STAR_SCORE = /*__STAR_SCORE__*/90;   // 由 build.py 从 config/profile.json 注入，勿手改
 /* 匹配度四档阈值：同样来自 config/profile.json 的 thresholds.matchTiers。
    页面上的分档颜色、筛选器选项、后端 matchLabel 三处共用这一份，避免口径打架。 */
@@ -306,6 +309,7 @@ function baseFiltered(){
   return JOBS.filter(function(j){
     if(state.province && j.province !== state.province) return false;
     if(state.category && j.category !== state.category) return false;
+    if(state.jobType && jobTypeTags(j).indexOf(state.jobType) === -1) return false;
     if(state.match){
       var s = j.matchScore||0;
       if(state.match==='excellent' && s < MT.excellent) return false;
@@ -334,6 +338,7 @@ function tabFiltered(){
   var list = baseFiltered();
   if(state.tab==='all')      return list;
   if(state.tab==='featured') return list.filter(isFeaturedShown);
+  if(state.tab==='clinical') return list.filter(isClinicalPostdoc);
   if(state.tab==='first')    return list.filter(isFirst);
   if(state.tab==='second')   return list.filter(isSecond);
   if(state.tab==='third')    return list.filter(isThird);
@@ -424,6 +429,21 @@ function isFeatured(j){ return !!j.featured; }
 /* 今日推荐只展示广东 / 福建地区岗位（用户硬性要求） */
 function inYueMin(j){ return j.province==='广东' || j.province==='福建'; }
 function isFeaturedShown(j){ return isFeatured(j) && inYueMin(j); }
+/* 岗位类型标签：一个岗位可同时属于多类；判定全部基于岗位原文关键词，不做任何推测。
+   只有确实含“博士后”信号的岗位才打这些标签，供筛选器与“临床博士后”Tab 共用同一口径。 */
+var JOB_TYPES = ['临床博士后','课题组博士后','科研博士后','其它博士后'];
+function jobTypeTags(j){
+  var t = (j.title||'')+' '+(j.unit||'')+' '+(j.requirements||'')+' '+(j.description||'')+' '+(j.direction||'')+' '+(j.category||'');
+  if(t.indexOf('博士后')<0 && j.category!=='博士后') return [];
+  var tags=[];
+  if(/临床|医院|医师|医生|医学|肿瘤|病理|影像|检验|麻醉|护理|口腔|中医/.test(t)) tags.push('临床博士后');
+  if(/课题组|研究组|实验室|团队/.test(t)) tags.push('课题组博士后');
+  if(/科研|研究员|研究方向|基础研究|科学研究/.test(t)) tags.push('科研博士后');
+  if(!tags.length) tags.push('其它博士后');
+  return tags;
+}
+/* 临床博士后：复用上面的标签口径，确保筛选器与 Tab 完全一致 */
+function isClinicalPostdoc(j){ return jobTypeTags(j).indexOf('临床博士后') !== -1; }
 /* 数据来源声明：所有岗位均来自公开网络抓取，每条都带原文链接可点回核验 */
 function renderProvenance(){
   var m = META||{};
@@ -518,12 +538,18 @@ function docHTML(){
       '<li>单位平台：三甲医院 / 高校 / 科研院所 &gt; 二甲医院 / 专科院校 &gt; 医药企业</li>'+
       '<li>地域偏好：深圳 &gt; 福建（厦门、福州）&gt; 长三角（杭州、南京、苏州）</li>'+
     '</ul>'+
-    '<p style="color:#64748B;font-size:13px">88 分及以上为「极高匹配」，80-87 为「高匹配」，72-79 为「中等匹配」。</p>'+
+    '<p style="color:#64748B;font-size:13px">匹配度分档以筛选栏下拉框显示为准。</p>'+
+    '<h3>岗位类型筛选</h3>'+
+    '<ul>'+
+      '<li>在筛选栏「岗位类型」中可按 临床博士后 / 课题组博士后 / 科研博士后 / 其它博士后 过滤</li>'+
+      '<li>一个岗位可能同时命中多类（如既在课题组又偏临床），属正常；判定仅依据岗位原文关键词，不做推测</li>'+
+    '</ul>'+
     '<h3>志愿梯度说明</h3>'+
     '<ul>'+
       '<li>第一志愿：三甲医院 / 高校且要求博士</li>'+
       '<li>第二志愿：二甲医院 / 专科院校 / 事业单位</li>'+
       '<li>第三志愿：生物医药企业等产业界机会</li>'+
+      '<li>临床博士后：临床 / 医学方向且明确招博士后，优先肿瘤相关</li>'+
       '<li>深圳专区：城市为深圳的全部岗位</li>'+
     '</ul>'+
     '<h3>数据更新</h3>'+
@@ -556,6 +582,13 @@ function initFilterOptions(){
   var cs = document.getElementById('fCategory');
   Object.keys(cats).sort().forEach(function(c){
     var o=document.createElement('option'); o.value=c; o.textContent=c; cs.appendChild(o);
+  });
+
+  // 岗位类型选项：固定四类，附命中数量；一个岗位可同时属于多类，数量会有重叠，属正常
+  var jt = document.getElementById('fJobType');
+  JOB_TYPES.forEach(function(t){
+    var n = JOBS.filter(function(j){ return jobTypeTags(j).indexOf(t)!==-1; }).length;
+    var o=document.createElement('option'); o.value=t; o.textContent=t+'（'+n+'）'; jt.appendChild(o);
   });
 
   // 匹配度选项按 MT 生成，文案与筛选口径天然一致，不会出现「写着 ≥95 实际按 88 筛」
@@ -611,9 +644,10 @@ function switchTab(k){ state.tab=k; state.open={}; state.limit=PAGE_STEP; refres
 function toggleCard(id){ state.open[id] = !state.open[id]; renderContent(); }
 function loadMore(){ state.limit += PAGE_STEP; renderContent(); }
 function resetFilters(){
-  state.province=''; state.category=''; state.match=''; state.kw=''; state.limit=PAGE_STEP;
+  state.province=''; state.category=''; state.jobType=''; state.match=''; state.kw=''; state.limit=PAGE_STEP;
   document.getElementById('fProvince').value='';
   document.getElementById('fCategory').value='';
+  document.getElementById('fJobType').value='';
   document.getElementById('fMatch').value='';
   document.getElementById('fKeyword').value='';
   refreshAll();
@@ -652,6 +686,7 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   document.getElementById('fProvince').addEventListener('change', onFilter(function(v){ state.province=v; }));
   document.getElementById('fCategory').addEventListener('change', onFilter(function(v){ state.category=v; }));
+  document.getElementById('fJobType').addEventListener('change',  onFilter(function(v){ state.jobType=v; }));
   document.getElementById('fMatch').addEventListener('change',    onFilter(function(v){ state.match=v; }));
   document.getElementById('fKeyword').addEventListener('input',   onFilter(function(v){ state.kw=v; }));
   refreshAll();
