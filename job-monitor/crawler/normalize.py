@@ -401,6 +401,12 @@ def target_provinces(profile):
     return set(p) if isinstance(p, list) and p else set()
 
 
+def target_cities(profile):
+    """收录范围（城市闸门）：配置后只收录这些城市的岗位，其余一律不入库。未配置则不限制。"""
+    p = (profile or {}).get("targetCities")
+    return set(p) if isinstance(p, list) and p else set()
+
+
 def featured_provinces(profile):
     """「今日推荐」的省份范围，未单独配置时退回收录范围。"""
     p = (profile or {}).get("featuredProvinces")

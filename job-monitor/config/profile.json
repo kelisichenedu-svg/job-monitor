@@ -5,9 +5,10 @@
     "discipline": "肿瘤学",
     "targetRoles": ["博士后", "教职", "科研岗", "临床科研双聘", "研究员"]
   },
-  "preferredProvinces": ["广东", "福建", "浙江", "江苏"],
-  "targetProvinces": ["广东", "福建", "浙江", "江苏"],
-  "featuredProvinces": ["广东", "福建"],
+  "preferredProvinces": ["广东"],
+  "targetProvinces": ["广东"],
+  "targetCities": ["深圳", "广州"],
+  "featuredProvinces": ["广东"],
   "focusCity": "深圳",
   "keywords": {
     "_comment": "命中即加分，权重越高越能推到「今日推荐」",

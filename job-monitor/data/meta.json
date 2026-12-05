@@ -1,12 +1,19 @@
 {
-  "total": 1735,
-  "new": 0,
+  "total": 760,
+  "new": 1,
   "expiredRemoved": 0,
   "noiseRemoved": 1046,
-  "provinces": 4,
-  "updatedAt": "2026-12-05 18:02:57",
+  "provinces": 1,
+  "updatedAt": "2026-12-06 02:08:00",
   "sourcesActive": 12,
   "stale": false,
-  "highMatch": 23,
-  "coreDirection": 72
+  "highMatch": 11,
+  "coreDirection": 55,
+  "manualPatchAt": "2026-12-06 01:35:26",
+  "manualPatchCount": 18,
+  "region": "深圳/广州",
+  "cities": [
+    "深圳",
+    "广州"
+  ]
 }

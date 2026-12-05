@@ -32,6 +32,7 @@ from normalize import (  # noqa: E402
     fingerprint,
     apply_featured,
     target_provinces,
+    target_cities,
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -203,10 +204,14 @@ def run(dry_run=False, rebuild=False):
     # 地区闸门：只收录目标省份（config/profile.json → targetProvinces，默认广东/福建/浙江/江苏）。
     # 省份推断不出来的也一律不收——宁可少而准，也不把外省岗位混进来。
     target_provs = target_provinces(profile)
+    target_cts = target_cities(profile)
     off_region = 0
     for rec in kept:
         job = normalize(rec, profile, counter)
         if target_provs and job.get("province") not in target_provs:
+            off_region += 1
+            continue
+        if target_cts and job.get("city") not in target_cts:
             off_region += 1
             continue
         if job["fingerprint"] in seen_fp:
@@ -233,6 +238,9 @@ def run(dry_run=False, rebuild=False):
             expired_count += 1
             continue
         if target_provs and j.get("province") not in target_provs:
+            hist_off_region += 1
+            continue
+        if target_cts and j.get("city") not in target_cts:
             hist_off_region += 1
             continue
         merged.append(j)
