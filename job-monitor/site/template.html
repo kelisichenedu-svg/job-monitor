@@ -384,10 +384,11 @@ function cardHTML(j){
   var s = j.matchScore||0;
   var detail = '';
   var ptTags = jobTypeTags(j);
+  var ptEv = (j.postdocEvidence||'').replace(/建议电话咨询人事处\s*/g,'').trim();
   if(open){
     detail =
       '<div class="cdetail">'+
-        (ptTags.length?'<div class="dl"><b>博士后类型</b><p>'+esc(ptTags.join('、'))+(j.postdocEvidence?'（原文依据：'+esc(j.postdocEvidence)+'）':'')+'</p></div>':'')+
+        (ptTags.length?'<div class="dl"><b>博士后类型</b><p>'+esc(ptTags.join('、'))+(ptEv?'（原文依据：'+esc(ptEv)+'）':'')+'</p></div>':'')+
         '<div class="dl"><b>岗位描述</b><p>'+esc(j.description)+'</p></div>'+
         '<div class="dl"><b>任职要求</b><p>'+esc(j.requirements)+'</p></div>'+
         '<div class="dl"><b>推荐理由</b><p>'+esc(j.reason)+'</p></div>'+
