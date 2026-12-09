@@ -88,6 +88,9 @@ jobs:
         with:
           path: job-monitor/dist
 
+      - name: 等待产物索引生效
+        run: sleep 15
+
       - name: 发布到 GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v4
