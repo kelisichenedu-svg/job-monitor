@@ -15,18 +15,57 @@
   },
   "sources": [
     {
+      "id": "bsh_medical",
+      "name": "博士后人才网 · 医疗机构",
+      "enabled": true,
+      "type": "html",
+      "url": "http://www.boshihoujob.com/yljgbshzp/",
+      "baseUrl": "http://www.boshihoujob.com",
+      "encoding": "gbk",
+      "linkFilter": "/yljgbshzp/\\d+\\.html",
+      "pagination": {"pattern": "http://www.boshihoujob.com/yljgbshzp/list_301_{n}.html", "pages": 15},
+      "note": "医疗机构博士后专项栏目（含三甲医院临床/定岗博士后），GBK 编码；由地区闸门自动过滤仅留深圳/广州"
+    },
+    {
+      "id": "bsh_guangdong",
+      "name": "博士后人才网 · 广东高校",
+      "enabled": true,
+      "type": "html",
+      "url": "http://www.boshihoujob.com/gxbsh/guangdong/",
+      "baseUrl": "http://www.boshihoujob.com",
+      "encoding": "gbk",
+      "linkFilter": "/gxbsh/guangdong/\\d+\\.html",
+      "provinceHint": "广东",
+      "pagination": {"pattern": "http://www.boshihoujob.com/gxbsh/guangdong/list_249_{n}.html", "pages": 12},
+      "note": "博士后人才网广东高校栏目，GBK 编码"
+    },
+    {
+      "id": "bsh_research_gd",
+      "name": "博士后人才网 · 广东科研院所",
+      "enabled": true,
+      "type": "html",
+      "url": "http://www.boshihoujob.com/kybshzp/guangdong/",
+      "baseUrl": "http://www.boshihoujob.com",
+      "encoding": "gbk",
+      "linkFilter": "/kybshzp/guangdong/\\d+\\.html",
+      "provinceHint": "广东",
+      "pagination": {"pattern": "http://www.boshihoujob.com/kybshzp/guangdong/list_282_{n}.html", "pages": 8},
+      "note": "博士后人才网广东科研院所栏目（含深圳医学科学院/深圳湾实验室等），GBK 编码"
+    },
+    {
       "id": "gxj_med_talent",
       "name": "高校人才网 · 医学人才",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/5.html",
       "baseUrl": "https://www.gaoxiaojob.com",
-      "linkFilter": "/detail/"
+      "linkFilter": "/detail/",
+      "note": "高校人才网目前对自动抓取返回 403/超时拦截，暂关闭以避免每日报错；恢复访问后可改回 true"
     },
     {
       "id": "gxj_med_postdoc",
       "name": "高校人才网 · 医疗单位博士后招收",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/266.html",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -35,7 +74,7 @@
     {
       "id": "gxj_basic_med",
       "name": "高校人才网 · 基础医学",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/200.html",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -44,7 +83,7 @@
     {
       "id": "gxj_clinical_med",
       "name": "高校人才网 · 临床医学",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/201.html",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -53,7 +92,7 @@
     {
       "id": "gxj_biology",
       "name": "高校人才网 · 生物学",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/146.html",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -62,7 +101,7 @@
     {
       "id": "gxj_phd_intro",
       "name": "高校人才网 · 博士人才引进",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/column/275.html",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -71,7 +110,7 @@
     {
       "id": "gaoxiaojob_home",
       "name": "高校人才网 · 最新招聘公告",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://www.gaoxiaojob.com/",
       "baseUrl": "https://www.gaoxiaojob.com",
@@ -81,7 +120,7 @@
     {
       "id": "gaoxiaojob_postdoc",
       "name": "高校人才网 · 博士后频道",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "https://boshihou.gaoxiaojob.com/",
       "baseUrl": "https://boshihou.gaoxiaojob.com",
@@ -89,22 +128,9 @@
       "note": "博士后专项频道，与博士背景最对口"
     },
     {
-      "id": "bsh_guangdong",
-      "name": "博士后人才网 · 广东栏目",
-      "enabled": true,
-      "type": "html",
-      "url": "http://www.boshihoujob.com/gxbsh/guangdong/",
-      "baseUrl": "http://www.boshihoujob.com",
-      "encoding": "gbk",
-      "linkFilter": "/gxbsh/guangdong/\\d+\\.html",
-      "provinceHint": "广东",
-      "pagination": {"pattern": "http://www.boshihoujob.com/gxbsh/guangdong/list_249_{n}.html", "pages": 20},
-      "note": "博士后人才网按省份归档栏目，GBK 编码；只收该省详情页，地区闸门二次兜底"
-    },
-    {
       "id": "bsh_fujian",
       "name": "博士后人才网 · 福建栏目",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "http://www.boshihoujob.com/gxbsh/fujian/",
       "baseUrl": "http://www.boshihoujob.com",
@@ -112,12 +138,12 @@
       "linkFilter": "/gxbsh/fujian/\\d+\\.html",
       "provinceHint": "福建",
       "pagination": {"pattern": "http://www.boshihoujob.com/gxbsh/fujian/list_244_{n}.html", "pages": 20},
-      "note": "博士后人才网福建栏目，GBK 编码"
+      "note": "当前地区闸门仅收深圳/广州，故暂关闭外省栏目减少无效请求"
     },
     {
       "id": "bsh_zhejiang",
       "name": "博士后人才网 · 浙江栏目",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "http://www.boshihoujob.com/gxbsh/zhejiang/",
       "baseUrl": "http://www.boshihoujob.com",
@@ -130,7 +156,7 @@
     {
       "id": "bsh_jiangsu",
       "name": "博士后人才网 · 江苏栏目",
-      "enabled": true,
+      "enabled": false,
       "type": "html",
       "url": "http://www.boshihoujob.com/gxbsh/jiangsu/",
       "baseUrl": "http://www.boshihoujob.com",

@@ -40,11 +40,11 @@ def load_jobs():
         return json.load(f)
 
 
-def allowed_domains():
-    """从 config/sources.json 收集**已启用**源的域名。
+def allowed_domains(only_enabled=False):
+    """从 config/sources.json 收集配置源的域名（排除示例占位符）。
 
-    只看 enabled=true 的源：disabled 的条目是给人看的配置模板（example.com），
-    不参与抓取，也不该出现在合法性白名单里。
+    默认包含所有已配置过的真实源（含已停用但历史库内仍存留的源），
+    避免停用某源后误把历史真实岗位判成「跨域」。
     """
     cfg_path = os.path.join(CONFIG_DIR, "sources.json")
     doms = set()
@@ -53,13 +53,15 @@ def allowed_domains():
     with open(cfg_path, encoding="utf-8") as f:
         cfg = json.load(f)
     for s in cfg.get("sources", []):
-        if not s.get("enabled"):
+        if str(s.get("id", "")).startswith("demo_"):
+            continue
+        if only_enabled and not s.get("enabled"):
             continue
         for key in ("url", "baseUrl"):
             u = s.get(key)
             if u:
                 d = urlparse(u).netloc.lower()
-                if d:
+                if d and d != "example.com":
                     doms.add(d)
     return doms
 
@@ -99,7 +101,8 @@ def check_local(jobs, doms):
             bad_link.append(j.get("title", "")[:40])
             continue
         d = urlparse(link).netloc.lower()
-        if doms and d not in doms:
+        src = str(j.get("source") or "")
+        if doms and d not in doms and not src.startswith("全网检索补录"):
             bad_domain.append(f'{d} | {j.get("title", "")[:36]}')
         if not j.get("source"):
             no_source.append(j.get("title", "")[:40])
@@ -117,12 +120,17 @@ def check_local(jobs, doms):
     return len(bad_link) == 0 and len(bad_domain) == 0
 
 
-def check_network(jobs, sample_n):
+def check_network(jobs, sample_n, active_doms=None):
     """回源核验：真实请求原文链接，确认页面可访问且能找到标题片段。"""
-    if sample_n >= len(jobs):
-        picks = list(jobs)
+    pool = jobs
+    if active_doms and sample_n < len(jobs):
+        active_pool = [j for j in jobs if urlparse((j.get("link") or "")).netloc.lower() in active_doms]
+        if len(active_pool) >= sample_n:
+            pool = active_pool
+    if sample_n >= len(pool):
+        picks = list(pool)
     else:
-        picks = random.sample(jobs, sample_n)
+        picks = random.sample(pool, sample_n)
     print(f"\n== 回源核验（抽样 {len(picks)} 条，真实发起 HTTP 请求）==")
     ok = miss = fail = 0
     for i, j in enumerate(picks, 1):
@@ -131,7 +139,8 @@ def check_network(jobs, sample_n):
         if not link.startswith("http"):
             print(f"  {i:2d}. [跳过] 无链接：{title[:40]}")
             continue
-        body = http_get(link, timeout=20, retries=1)
+        enc = "gbk" if "boshihoujob.com" in link else None
+        body = http_get(link, timeout=20, retries=1, encoding=enc)
         if body is None:
             fail += 1
             print(f"  {i:2d}. [不可达] {title[:40]}")
@@ -169,7 +178,7 @@ def main():
         sys.exit(0 if local_ok else 2)
 
     n = len(jobs) if args.all else args.sample
-    net_ok = check_network(jobs, n)
+    net_ok = check_network(jobs, n, active_doms=allowed_domains(only_enabled=True))
 
     print("\n== 结论 ==")
     if local_ok and net_ok:

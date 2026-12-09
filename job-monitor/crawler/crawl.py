@@ -101,7 +101,8 @@ def is_noise(title, link=""):
     if link:
         if NON_JOB_PATH.search(link):     # 资讯频道链接：不是岗位
             return True
-        if not JOB_PATH.search(link):     # 既不是公告/单位/职位详情页，视为侧边栏噪声
+        if "gaoxiaojob.com" in link and not JOB_PATH.search(link):
+            # 高校人才网专用：只收公告/单位/职位详情页，避免侧边栏推荐混入
             return True
     if any(k in t for k in KEEP_OVERRIDE):
         return False

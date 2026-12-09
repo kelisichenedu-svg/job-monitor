@@ -48,7 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 
 # 详情页 <title> 尾部的站点名，剥掉才是干净标题
-SITE_SUFFIX = re.compile(r"[-_—|]\s*(高校人才网\s*\|?\s*高才网|高才博士后|高校人才网|高才网)\s*$")
+SITE_SUFFIX = re.compile(r"[-_—|]\s*(高校人才网\s*\|?\s*高才网|高才博士后|高校人才网|高才网|博士后招聘网|博士后人才网)\s*$")
 
 # 无信息量的单位占位值
 EMPTY_UNIT = {"详见公告", "详见正文", "未命名", "", "无"}
@@ -100,6 +100,26 @@ def looks_like_unit_detail(link):
     return "/company/detail/" in (link or "")
 
 
+def _disabled_domains():
+    """读取 config/sources.json 中被明确停用且没有任何启用条目共用的域名。"""
+    cfg = load_json(os.path.join(ROOT, "config", "sources.json"), {}) or {}
+    enabled_doms, disabled_doms = set(), set()
+    from urllib.parse import urlparse
+    for s in cfg.get("sources", []):
+        for k in ("url", "baseUrl"):
+            u = s.get(k)
+            if not u:
+                continue
+            d = urlparse(u).netloc.lower()
+            if not d or d == "example.com":
+                continue
+            if s.get("enabled"):
+                enabled_doms.add(d)
+            else:
+                disabled_doms.add(d)
+    return disabled_doms - enabled_doms
+
+
 def _load_user_agent():
     cfg = load_json(os.path.join(ROOT, "config", "sources.json"), {}) or {}
     return (cfg.get("request") or {}).get("userAgent")
@@ -123,7 +143,7 @@ def extract_detail_body(html_text, link=""):
             for tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
                 tag.decompose()
             node = None
-            for sel in ("div.detail-main", "div.article-content", "div.news-content", "div.content", "article", "main"):
+            for sel in ("div.detail-main", "div.txt", "div.article-content", "div.news-content", "div.content", "article", "main"):
                 node = soup.select_one(sel)
                 if node:
                     break
@@ -131,6 +151,11 @@ def extract_detail_body(html_text, link=""):
             return re.sub(r"\s+", " ", html_lib.unescape(txt)).strip()
         except Exception:  # noqa: BLE001
             pass
+
+    if "boshihoujob.com" in (link or ""):
+        m = re.search(r'<div[^>]*class="[^"]*\btxt\b[^"]*"[^>]*>(.*?)</div>', html_text, re.S | re.I)
+        if m:
+            return _clean_html_fragment(m.group(1))
 
     if "gaoxiaojob.com" in (link or ""):
         m = re.search(
@@ -184,6 +209,8 @@ def needs_enrich(job):
     """需要回源补全：单位缺失/标题残缺，或尚未核验正文的博士后岗位。"""
     if needs_unit_or_title(job):
         return True
+    if str(job.get("source") or "").startswith("全网检索补录"):
+        return False
     if is_postdoc_job(job) and not job.get("detailChecked"):
         return True
     return False
@@ -230,8 +257,8 @@ def enrich_one(job, profile=None, user_agent=None):
             if len(excerpt) > len(cur_desc):
                 job["description"] = excerpt
                 changed.append("补全正文摘要")
-        full_text = " ".join(
-            str(x) for x in (job.get("title", ""), job.get("unit", ""), job.get("description", ""), body)
+        full_text = "\n".join(
+            str(x) for x in (job.get("title", ""), job.get("unit", ""), job.get("description", ""), body) if x
         )
         ptypes, pevidence = extract_postdoc_info(full_text, category=job.get("category", ""))
         if ptypes != job.get("postdocTypes", []):
@@ -293,12 +320,22 @@ def apply_derived_fields(job, profile, extra_text=""):
     job["featured"] = job["matchScore"] >= profile.get("thresholds", {}).get("featuredScore", 82)
     job["coreDirection"] = direction_bonus(text, profile) >= 6
 
-    pt_text = " ".join(
-        str(job.get(k) or "")
-        for k in ("title", "unit", "requirements", "description", "direction", "category", "talentPlan", "postdocEvidence")
-    )
-    if extra_text:
-        pt_text = pt_text + " " + extra_text
+    ev_old = str(job.get("postdocEvidence") or "").replace("建议电话咨询人事处", "").strip()
+    tp = str(job.get("talentPlan") or "")
+    if tp == "公告未明确，建议电话咨询人事处":
+        tp = ""
+    pt_parts = [
+        job.get("title") or "",
+        job.get("unit") or "",
+        job.get("requirements") or "",
+        job.get("description") or "",
+        job.get("direction") or "",
+        job.get("category") or "",
+        tp,
+        ev_old,
+        extra_text or "",
+    ]
+    pt_text = "\n".join(str(x) for x in pt_parts if x)
     ptypes, pevidence = extract_postdoc_info(pt_text, category=job.get("category", ""))
     if ptypes:
         job["postdocTypes"] = ptypes
@@ -306,12 +343,22 @@ def apply_derived_fields(job, profile, extra_text=""):
         job.pop("postdocTypes", None)
     if pevidence:
         job["postdocEvidence"] = pevidence
+    else:
+        job.pop("postdocEvidence", None)
 
 
 def run(jobs, dry_run=False, max_items=60, delay=0.8, profile=None):
-    all_targets = [j for j in jobs if needs_enrich(j)]
+    from urllib.parse import urlparse
+    skip_doms = _disabled_domains()
+    all_targets = [
+        j for j in jobs
+        if needs_enrich(j) and urlparse(j.get("link") or "").netloc.lower() not in skip_doms
+    ]
     # 单位缺失/残缺标题优先，其次未核验正文的博士后岗位
-    all_targets.sort(key=lambda j: (0 if needs_unit_or_title(j) else 1, -int(j.get("matchScore") or 0)))
+    all_targets.sort(key=lambda j: (
+        0 if needs_unit_or_title(j) else 1,
+        -int(j.get("matchScore") or 0),
+    ))
     pending = len(all_targets)
     print(f"  待补全 {pending} 条（单位缺失/残缺标题或未核验正文的博士后）")
     if not all_targets:
