@@ -48,7 +48,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 
 # 详情页 <title> 尾部的站点名，剥掉才是干净标题
-SITE_SUFFIX = re.compile(r"[-_—|]\s*(高校人才网\s*\|?\s*高才网|高才博士后|高校人才网|高才网|博士后招聘网|博士后人才网)\s*$")
+SITE_SUFFIX = re.compile(
+    r"(?:[-_—|]\s*(?:高校人才网\s*\|?\s*高才网|高才博士后|高校人才网|高才网|博士后招聘网|博士后人才网|"
+    r"中山大学人才招聘网|广州医科大学附属肿瘤医院|广州医科大学附属第一医院官方网站|中山大学附属第六医院|"
+    r"广州市卫生健康委员会|其他招聘_人才招聘_深圳大学医学部)\s*)+$"
+)
+
+GENERIC_PORTAL_TITLES = ("门户网站", "网站首页", "统一入口", "官方网站")
 
 # 无信息量的单位占位值
 EMPTY_UNIT = {"详见公告", "详见正文", "未命名", "", "无"}
@@ -206,12 +212,20 @@ def is_postdoc_job(job):
 
 
 def needs_enrich(job):
-    """需要回源补全：单位缺失/标题残缺，或尚未核验正文的博士后岗位。"""
+    """需要回源补全：单位缺失/标题残缺，或尚未核验正文的博士后/医院招聘公告。"""
     if needs_unit_or_title(job):
         return True
     if str(job.get("source") or "").startswith("全网检索补录"):
         return False
-    if is_postdoc_job(job) and not job.get("detailChecked"):
+    link = str(job.get("link") or "")
+    # 招聘系统前端 SPA 锚点页（#pos=）已通过 JSON 接口带入结构化描述，无需再抓空壳 HTML
+    if "inviteJob_1.html#pos=" in link:
+        return False
+    if not job.get("detailChecked") and (
+        is_postdoc_job(job)
+        or job.get("category") == "医院"
+        or job.get("unitTag") in ("三甲医院", "二甲医院")
+    ):
         return True
     return False
 
@@ -240,16 +254,21 @@ def enrich_one(job, profile=None, user_agent=None):
             job["unit"] = h1
             changed.append(f"单位←{h1[:24]}")
 
-    # 标题：优先用 <h1>（页面主标题），其次 <title>；只在更完整时替换
+    # 标题：优先用 <h1>（页面主标题），其次 <title>；只在更完整且非站点头衔时替换
     cur_title = (job.get("title") or "").strip()
     for cand in (h1, title_page):
-        if cand and len(cand) > len(cur_title) and cand != cur_title:
+        if (
+            cand
+            and len(cand) > len(cur_title)
+            and cand != cur_title
+            and not any(g in cand for g in GENERIC_PORTAL_TITLES)
+        ):
             job["title"] = cand
             changed.append(f"标题←{cand[:26]}…")
             break
 
-    # 博士后正文补全与类型判定
-    if body and is_postdoc_job(job):
+    # 博士后/医院正文补全与类型判定
+    if body and (is_postdoc_job(job) or job.get("category") == "医院" or job.get("unitTag") in ("三甲医院", "二甲医院")):
         job["detailChecked"] = True
         cur_desc = (job.get("description") or "").strip()
         if not cur_desc or cur_desc in cur_title or cur_title in cur_desc:
@@ -260,7 +279,7 @@ def enrich_one(job, profile=None, user_agent=None):
         full_text = "\n".join(
             str(x) for x in (job.get("title", ""), job.get("unit", ""), job.get("description", ""), body) if x
         )
-        ptypes, pevidence = extract_postdoc_info(full_text, category=job.get("category", ""))
+        ptypes, pevidence = extract_postdoc_info(full_text, category=job.get("category", ""), title=job.get("title", ""))
         if ptypes != job.get("postdocTypes", []):
             if ptypes:
                 job["postdocTypes"] = ptypes
@@ -302,10 +321,11 @@ def apply_derived_fields(job, profile, extra_text=""):
             job["unit"] = better
 
     text = " ".join(str(job.get(k) or "") for k in ("title", "unit", "description"))
+    rich_text = f"{text} {extra_text}".strip() if extra_text else text
     job["city"] = detect_city(text, job.get("unit", ""))
     job["province"] = detect_province(job["city"], text)
     job["unitTag"] = detect_unit_tag(text)
-    job["direction"] = detect_direction(text)
+    job["direction"] = detect_direction(rich_text)
 
     if not profile:
         return
@@ -315,10 +335,10 @@ def apply_derived_fields(job, profile, extra_text=""):
     if cat == "中等岗位" and job["unitTag"] in ("高校", "专科院校", "科研院所"):
         cat = "高校科研院所"
     job["category"] = cat
-    job["matchScore"] = compute_score(text, job["city"], job["unitTag"], profile)
+    job["matchScore"] = compute_score(rich_text, job["city"], job["unitTag"], profile)
     job["matchLabel"] = match_label(job["matchScore"], get_tiers(profile))
     job["featured"] = job["matchScore"] >= profile.get("thresholds", {}).get("featuredScore", 82)
-    job["coreDirection"] = direction_bonus(text, profile) >= 6
+    job["coreDirection"] = direction_bonus(rich_text, profile) >= 6
 
     ev_old = str(job.get("postdocEvidence") or "").replace("建议电话咨询人事处", "").strip()
     tp = str(job.get("talentPlan") or "")
@@ -336,7 +356,7 @@ def apply_derived_fields(job, profile, extra_text=""):
         extra_text or "",
     ]
     pt_text = "\n".join(str(x) for x in pt_parts if x)
-    ptypes, pevidence = extract_postdoc_info(pt_text, category=job.get("category", ""))
+    ptypes, pevidence = extract_postdoc_info(pt_text, category=job.get("category", ""), title=job.get("title", ""))
     if ptypes:
         job["postdocTypes"] = ptypes
     else:

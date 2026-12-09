@@ -87,9 +87,10 @@ DATE_PATTERNS = [
 ]
 
 DIRECTION_KWS = [
-    "肿瘤", "癌症", "oncology", "cancer", "免疫", "immuno", "靶向", "targeted",
+    "肿瘤", "肿瘤内科", "肿瘤外科", "放疗", "放射治疗", "肿瘤介入", "抗肿瘤", "癌症", "oncology", "cancer",
+    "免疫", "immuno", "靶向", "targeted",
     "分子生物", "分子机制", "细胞", "信号通路", "基因组", "genomics", "蛋白",
-    "药物研发", "新药", "临床试验", "clinical trial", "放疗", "化疗", "病理",
+    "药物研发", "新药", "临床试验", "clinical trial", "化疗", "病理",
     "血液", "乳腺", "肺", "肝", "胃肠", "car-t", "CAR-T", "单细胞", "生信",
 ]
 
@@ -98,9 +99,16 @@ def _text(rec):
     return " ".join(str(rec.get(k) or "") for k in ("title", "summary", "unit", "detail"))
 
 
-# 校名/单位名 → 实际所在城市。必须最先匹配，否则"中山大学"会被误判成广东中山市
+# 校名/单位名 → 实际所在城市。按长度倒序优先匹配，确保「中山大学附属第七医院」「南方医科大学深圳医院」
+# 先于母校名命中，避免被母校或简称误吞。
 INST_CITY = {
     "中山大学附属第七医院": "深圳", "中山大学附属第八医院": "深圳",
+    "中国医学科学院肿瘤医院深圳医院": "深圳", "南方医科大学深圳医院": "深圳",
+    "中山大学附属第五医院": "珠海", "中山大学附属第三医院粤东医院": "梅州",
+    "广州医科大学附属清远医院": "清远", "广东药科大学附属英德医院": "清远",
+    "广州医科大学附属肿瘤医院": "广州", "广州医科大学附属第一医院": "广州",
+    "中山大学肿瘤防治中心": "广州", "广东省人民医院": "广州",
+    "深圳市人民医院": "深圳", "深圳市中医院": "深圳", "深圳大学医学部": "深圳",
     "南方科技大学": "深圳", "深圳大学": "深圳", "香港中文大学（深圳）": "深圳",
     "中山大学": "广州", "南方医科大学": "广州", "暨南大学": "广州", "广州医科大学": "广州",
     "厦门大学": "厦门", "福建医科大学": "福州", "福建中医药大学": "福州",
@@ -112,11 +120,20 @@ INST_CITY = {
     "山东大学": "济南", "中国科学技术大学": "合肥", "郑州大学": "郑州", "南昌大学": "南昌",
 }
 
+_INST_CITY_KEYS = sorted(INST_CITY, key=len, reverse=True)
+
+
+def _match_inst_city(s):
+    for inst in _INST_CITY_KEYS:
+        if inst in s:
+            return INST_CITY[inst]
+    return None
+
 
 def detect_city(text, unit_hint=""):
-    for inst, city in INST_CITY.items():
-        if inst in text:
-            return city
+    hit = _match_inst_city(text)
+    if hit:
+        return hit
     for alias, std in CITY_ALIASES.items():
         if alias in text:
             return std
@@ -125,9 +142,9 @@ def detect_city(text, unit_hint=""):
         if city in text:
             return city
     if unit_hint:
-        for inst, city in INST_CITY.items():
-            if inst in unit_hint:
-                return city
+        hit = _match_inst_city(unit_hint)
+        if hit:
+            return hit
     return "未知"
 
 
@@ -153,14 +170,20 @@ def detect_salary(text):
     return "面议"
 
 
+_DEADLINE_CTX_RE = re.compile(
+    r"(?:截至|截止(?:时间|日期)?|报名(?:截止|至|时间|截至)?|有效期至|招满即止|结束(?:时间|日期)?|至)\s*[：:]?\s*"
+    r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})"
+)
+
+
 def detect_deadline(text):
     if not text:
         return "详见正文"
     low = text
-    for kw in ["长期有效", "长期招聘", "长期", "常年", "招满即止", "额满为止"]:
+    for kw in ["长期有效", "长期招聘", "常年", "招满即止", "额满为止", "全年招收", "随时接受申请"]:
         if kw in low:
-            return "长期有效" if kw == "长期" else kw
-    m = re.search(DATE_PATTERNS[0][0], low)
+            return "长期有效" if kw == "全年招收" or kw == "随时接受申请" else kw
+    m = _DEADLINE_CTX_RE.search(low)
     if m:
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
@@ -489,11 +512,11 @@ def is_expired(deadline, expire_days=90):
     if deadline in ("长期有效", "长期", "招满即止", "详见正文", "详见公告", "岗位招满前有效", ""):
         return False
     try:
-        dl = datetime.strptime(deadline, "%Y-%m-%d")
+        dl = datetime.strptime(deadline, "%Y-%m-%d").date()
     except Exception:  # noqa: BLE001
         return False
-    now = datetime.now()
-    return dl < now or dl > now + timedelta(days=expire_days)
+    today = datetime.now().date()
+    return dl < today or dl > today + timedelta(days=expire_days)
 
 
 TITLE_NOISE = [
@@ -532,11 +555,17 @@ def clean_title(t):
 
 def normalize(rec, profile, idx=0):
     """把一条原始记录转成 Job dict。"""
+    unit_hint = str(rec.get("_unitHint") or "").strip()
     text = _text(rec)
     title = clean_title((rec.get("title") or "").strip()) or "未命名岗位"
     unit = (rec.get("unit") or "").strip() or detect_unit(title, text)
-    city = detect_city(text, unit)
-    province = detect_province(city, text)
+    if unit == "详见公告" and unit_hint:
+        unit = unit_hint
+    rich_text = f"{text} {unit}".strip() if unit and unit != "详见公告" else text
+    city = detect_city(rich_text, unit)
+    if city == "未知" and rec.get("_cityHint"):
+        city = str(rec["_cityHint"]).strip()
+    province = detect_province(city, rich_text)
     # 源自带的地区分区兜底：站点已把该公告归入「广东/福建/浙江/江苏」栏目，
     # 这是搬运站点既有的分类事实（不是我们推测的）。仅当标题里确实无线索时才采用。
     hint = str(rec.get("_provinceHint") or "").strip()
@@ -545,13 +574,13 @@ def normalize(rec, profile, idx=0):
     # 具体城市未在公告中给出时退到省份展示（不虚构城市名）
     if city == "未知" and province in set(CITY_PROVINCE.values()):
         city = province
-    unit_tag = detect_unit_tag(text)
-    category = classify(text, title)
+    unit_tag = detect_unit_tag(rich_text)
+    category = classify(rich_text, title)
     if category == "中等岗位" and unit_tag in ("三甲医院", "二甲医院"):
         category = "医院"
     if category == "中等岗位" and unit_tag in ("高校", "专科院校", "科研院所"):
         category = "高校科研院所"
-    score = compute_score(text, city, unit_tag, profile)
+    score = compute_score(rich_text, city, unit_tag, profile)
     # 「今日推荐」只在指定省份（默认广东、福建）内产生；排名兜底由 apply_featured 统一重算。
     _feat_score = int(profile.get("thresholds", {}).get("featuredScore", 82))
     _feat_provs = featured_provinces(profile)
@@ -561,26 +590,26 @@ def normalize(rec, profile, idx=0):
         "unit": unit,
         "title": title,
         "city": city,
-        "salary": detect_salary(text),
-        "direction": detect_direction(text),
-        "deadline": detect_deadline(text),
+        "salary": detect_salary(rich_text),
+        "direction": detect_direction(rich_text),
+        "deadline": detect_deadline(rich_text),
         "matchScore": score,
         "province": province,
         "category": category,
         "unitTag": unit_tag,
-        "description": (rec.get("summary") or title)[:300],
-        "requirements": extract_requirements(text),
-        "reason": build_reason(text, city, unit_tag, score),
-        "talentPlan": extract_talent_plan(text),
+        "description": (rec.get("summary") or title)[:360],
+        "requirements": extract_requirements(rich_text),
+        "reason": build_reason(rich_text, city, unit_tag, score),
+        "talentPlan": extract_talent_plan(rich_text),
         "link": rec.get("link") or "",
         "featured": bool(score >= _feat_score and (not _feat_provs or province in _feat_provs)),
-        "coreDirection": direction_bonus(text, profile) >= 6,
+        "coreDirection": direction_bonus(rich_text, profile) >= 6,
         "matchLabel": match_label(score, get_tiers(profile)),
         "source": rec.get("_sourceName", ""),
         "crawledAt": datetime.now().strftime("%Y-%m-%d"),
         "isSeed": bool(rec.get("_seed")),
     }
-    ptypes, pevidence = extract_postdoc_info(text, category=category)
+    ptypes, pevidence = extract_postdoc_info(rich_text, category=category, title=title)
     if ptypes:
         job["postdocTypes"] = ptypes
     if pevidence:
@@ -619,7 +648,10 @@ _POS_DG_RE = re.compile(
 )
 
 
-def extract_postdoc_info(text, category=""):
+_PURE_RESIDENCY_TITLE_RE = re.compile(r"(?:住院|专科|中医)?医师规范化培训(?:招收|招生)|规培(?:生|学员)?(?:招收|招生)")
+
+
+def extract_postdoc_info(text, category="", title=""):
     """识别博士后岗位类型：返回 (types_list, evidence_str)。
 
     只依据原文明确表述，绝不推测；严格区分「并轨规培博后」与「定岗博后」：
@@ -627,6 +659,9 @@ def extract_postdoc_info(text, category=""):
       - 定岗博后（并不并轨都行）：明确可直接留院/留校/定岗，不含优先/择优/留任机会。
     """
     t = text or ""
+    tl = title or ""
+    if _PURE_RESIDENCY_TITLE_RE.search(tl) and "博士后" not in tl and "博后" not in tl:
+        return [], ""
     if "博士后" not in t and "postdoc" not in t.lower() and category != "博士后":
         return [], ""
 

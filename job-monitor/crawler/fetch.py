@@ -9,8 +9,14 @@ import json
 import re
 import urllib.request
 import urllib.error
+from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 from io import BytesIO
+
+
+class _SafeDict(dict):
+    def __missing__(self, key):
+        return ""
 
 try:  # 可选依赖，用于精确 CSS 选择器解析
     from bs4 import BeautifulSoup  # type: ignore
@@ -121,14 +127,34 @@ def parse_rss(xml_text, limit=100):
 _TAG_RE = re.compile(r"<a\s[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
 
 
-def parse_html(html_text, cfg, limit=100):
-    """按 itemSelector + fields 解析列表页。bs4 不可用时降级为全页 <a> 抽取。"""
+def parse_html(html_text, cfg, limit=100, page_url=""):
+    """按 itemSelector + fields（或 itemPattern 正则）解析列表页。bs4 不可用时降级为全页 <a> 抽取。"""
     if not html_text:
         return []
     item_sel = cfg.get("itemSelector", "")
+    item_pat = cfg.get("itemPattern", "")
     fields = cfg.get("fields", {}) or {}
-    base = cfg.get("baseUrl", "")
+    base = page_url or cfg.get("baseUrl", "")
     out = []
+
+    if item_pat:
+        rx = re.compile(item_pat, re.S | re.I)
+        for m in rx.finditer(html_text):
+            gd = m.groupdict()
+            rec = {
+                "title": _clean(gd.get("title", "")),
+                "link": (gd.get("link") or "").strip(),
+                "date": _clean(gd.get("date", "")),
+                "summary": _clean(gd.get("summary", "")) or _clean(gd.get("title", "")),
+            }
+            if rec["link"] and base and not rec["link"].startswith(("http://", "https://")):
+                rec["link"] = urljoin(base, rec["link"])
+            if rec["title"]:
+                out.append(rec)
+            if len(out) >= limit:
+                break
+        if out:
+            return out
 
     if HAS_BS4 and item_sel:
         try:
@@ -150,8 +176,8 @@ def parse_html(html_text, cfg, limit=100):
                         rec[key] = str(val).strip()
                 if not rec["title"]:
                     rec["title"] = node.get_text(" ", strip=True)[:120]
-                if rec["link"] and base and rec["link"].startswith("/"):
-                    rec["link"] = base.rstrip("/") + rec["link"]
+                if rec["link"] and base and not rec["link"].startswith(("http://", "https://")):
+                    rec["link"] = urljoin(base, rec["link"])
                 rec["summary"] = node.get_text(" ", strip=True)[:400]
                 out.append(rec)
             return out
@@ -165,8 +191,8 @@ def parse_html(html_text, cfg, limit=100):
         if len(title) < 6:
             continue
         link = href.strip()
-        if base and link.startswith("/"):
-            link = base.rstrip("/") + link
+        if base and not link.startswith(("http://", "https://", "javascript:", "mailto:", "#")):
+            link = urljoin(base, link)
         out.append({"title": title, "link": link, "date": "", "summary": title})
     return out
 
@@ -202,6 +228,9 @@ def parse_json(text, cfg, limit=100):
     if not isinstance(rows, list):
         return []
     mapping = cfg.get("fields", {}) or {}
+    title_tpl = cfg.get("titleTemplate", "")
+    summary_tpl = cfg.get("summaryTemplate", "")
+    link_tpl = cfg.get("linkTemplate", "")
     out = []
     for row in rows[:limit]:
         if not isinstance(row, dict):
@@ -213,6 +242,13 @@ def parse_json(text, cfg, limit=100):
             val = _dig(row, path)
             if val:
                 rec[key] = _clean(val)
+        safe_row = _SafeDict({k: _clean(v) if v is not None else "" for k, v in row.items()})
+        if title_tpl and not rec["title"]:
+            rec["title"] = _clean(title_tpl.format_map(safe_row))
+        if summary_tpl and not rec["summary"]:
+            rec["summary"] = _clean(summary_tpl.format_map(safe_row))
+        if link_tpl and not rec["link"]:
+            rec["link"] = link_tpl.format_map(safe_row).strip()
         out.append(rec)
     return out
 
@@ -267,7 +303,7 @@ def fetch_source(source, req_cfg):
         elif stype == "json":
             recs.extend(parse_json(body, source, limit))
         else:
-            recs.extend(parse_html(body, source, limit))
+            recs.extend(parse_html(body, source, limit, page_url=url))
     for r in recs:
         r["_source"] = source.get("id", "")
         r["_sourceName"] = source.get("name", "")
@@ -275,14 +311,24 @@ def fetch_source(source, req_cfg):
         # 这属于搬运站点既有分类，不是推测；供 normalize 在标题无线索时兜底。
         if source.get("provinceHint"):
             r["_provinceHint"] = source["provinceHint"]
-        if r.get("link") and base_url(source) and r["link"].startswith("/"):
-            r["link"] = base_url(source).rstrip("/") + r["link"]
+        if source.get("cityHint"):
+            r["_cityHint"] = source["cityHint"]
+        if source.get("unitHint"):
+            r["_unitHint"] = source["unitHint"]
+        if r.get("link") and base_url(source) and not r["link"].startswith(("http://", "https://")):
+            r["link"] = urljoin(base_url(source), r["link"])
 
     # linkFilter：只保留详情页链接，过滤掉导航/栏目/广告
     lf = source.get("linkFilter")
     if lf:
         rx = re.compile(lf)
         recs = [r for r in recs if r.get("link") and rx.search(r["link"])]
+
+    # titleFilter：综合政务平台仅保留医疗/科研/医院相关条目，避免中小学教师公招混入
+    tf = source.get("titleFilter")
+    if tf:
+        trx = re.compile(tf, re.I)
+        recs = [r for r in recs if r.get("title") and trx.search(r["title"])]
 
     # 同 URL 去重后再截断
     dedup, seen = [], set()

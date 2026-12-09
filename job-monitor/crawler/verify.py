@@ -57,12 +57,15 @@ def allowed_domains(only_enabled=False):
             continue
         if only_enabled and not s.get("enabled"):
             continue
+        urls = list(s.get("urls") or [])
         for key in ("url", "baseUrl"):
             u = s.get(key)
             if u:
-                d = urlparse(u).netloc.lower()
-                if d and d != "example.com":
-                    doms.add(d)
+                urls.append(u)
+        for u in urls:
+            d = urlparse(u).netloc.lower()
+            if d and d != "example.com":
+                doms.add(d)
     return doms
 
 
