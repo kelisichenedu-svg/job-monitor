@@ -579,8 +579,76 @@ def normalize(rec, profile, idx=0):
         "crawledAt": datetime.now().strftime("%Y-%m-%d"),
         "isSeed": bool(rec.get("_seed")),
     }
+    ptypes, pevidence = extract_postdoc_info(text, category=category)
+    if ptypes:
+        job["postdocTypes"] = ptypes
+    if pevidence:
+        job["postdocEvidence"] = pevidence
     job["fingerprint"] = fingerprint(job["title"], job["unit"], job["link"])
     return job
+
+
+# --------------------------------------------------------------------------
+# 博士后岗位类型判定（唯一规则源：并轨规培博后 / 定岗博后）
+# --------------------------------------------------------------------------
+# 否定与前置条件（如"不涉及规培""已有规培证""规培非硬性条件"）：不算在站并轨规培
+_NEG_GP_RE = re.compile(
+    r"(?:未列|未提|不涉及|无需|不需要|不要求|不作要求|非硬性|免除?|不参加|不用|不必|无须|"
+    r"已取得|已获得|已完成|须取得|需取得|须具有|具有|持有|具备|有)[^，,]{0,14}(?:规培|住培|住院医师规范化培训)"
+    r"|(?:规培|住培|住院医师规范化培训)(?:证|合格证|合格|经历)?(?:非硬性|不作要求|不限|亦可|优先)"
+    r"|(?:非|不|未|无须|无需)[^，,]{0,6}并轨"
+)
+_POS_GP_RE = re.compile(
+    r"(?:并轨|"
+    r"(?:参加|纳入|进入|结合|同步|同时|进行|开展|含\d*年?)[^，,。；;]{0,12}(?:规培|住培|住院医师规范化培训)|"
+    r"(?:规培|住培|住院医师规范化培训)[^，,。；;]{0,10}(?:并轨|同步|培养|一体化)|"
+    r"(?:规培|住培)(?:博士后|博后))"
+)
+
+# 定岗严格排除词：优先、择优、留任机会、公开招聘、城市留深/留穗补贴、否定词均不算定岗
+_EXCL_DG_RE = re.compile(
+    r"优先|择优|机会|有望|可能|倾斜|竞聘|公开招聘|如获批|经考核优秀|成果突出|条件优秀|业绩突出|"
+    r"安家费|生活补助|生活补贴|奖励补贴|留深|留穗|留粤|留厦|留杭|留苏|留宁|留锡|"
+    r"不定岗|无定岗|不保证|不承诺|不直接|非定岗|不包|不能留|不予留|不留院|不转聘"
+)
+_POS_DG_RE = re.compile(
+    r"(?:定岗|留院定岗|直接留院|直接留校|直接留岗|直接转聘|直接入编|直接聘用|直接调入|"
+    r"留院工作|留岗工作|出站[后即]?直接?留[院校岗]|期满[可即]?留[院校岗])"
+)
+
+
+def extract_postdoc_info(text, category=""):
+    """识别博士后岗位类型：返回 (types_list, evidence_str)。
+
+    只依据原文明确表述，绝不推测；严格区分「并轨规培博后」与「定岗博后」：
+      - 并轨规培博后（定不定岗都行）：博士后与规培/住培/临床并轨同步培养；
+      - 定岗博后（并不并轨都行）：明确可直接留院/留校/定岗，不含优先/择优/留任机会。
+    """
+    t = text or ""
+    if "博士后" not in t and "postdoc" not in t.lower() and category != "博士后":
+        return [], ""
+
+    types = []
+    evidences = []
+    clauses = re.split(r"[。；;！!\n]+", t)
+
+    for cl in clauses:
+        for sub in re.split(r"[，,]+", cl):
+            s = sub.strip()
+            if not s:
+                continue
+            s_clean = _NEG_GP_RE.sub(" ", s)
+            if "并轨规培博后" not in types and _POS_GP_RE.search(s_clean):
+                types.append("并轨规培博后")
+                evidences.append(s[:100])
+            if "定岗博后" not in types and not _EXCL_DG_RE.search(s) and _POS_DG_RE.search(s):
+                types.append("定岗博后")
+                if s[:100] not in evidences:
+                    evidences.append(s[:100])
+        if len(types) == 2:
+            break
+
+    return types, "；".join(evidences)[:260]
 
 
 def extract_requirements(text):

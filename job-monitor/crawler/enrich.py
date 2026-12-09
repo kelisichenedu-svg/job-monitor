@@ -19,6 +19,7 @@
   python3 crawler/enrich.py --rescore       # 不联网：重切单位名 + 重算分类/匹配度
 """
 import argparse
+import html as html_lib
 import json
 import os
 import re
@@ -26,7 +27,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import http_get  # noqa: E402
+from fetch import HAS_BS4, BeautifulSoup, http_get  # noqa: E402
 from normalize import (  # noqa: E402
     classify,
     clean_title,
@@ -37,6 +38,7 @@ from normalize import (  # noqa: E402
     detect_unit,
     detect_unit_tag,
     direction_bonus,
+    extract_postdoc_info,
     get_tiers,
     is_noisy_unit,
     match_label,
@@ -98,19 +100,96 @@ def looks_like_unit_detail(link):
     return "/company/detail/" in (link or "")
 
 
-def needs_enrich(job):
-    """判断该条是否需要回源补全：单位缺失，或标题短得没有信息量。"""
+def _load_user_agent():
+    cfg = load_json(os.path.join(ROOT, "config", "sources.json"), {}) or {}
+    return (cfg.get("request") or {}).get("userAgent")
+
+
+def _clean_html_fragment(fragment):
+    txt = re.sub(r"<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", fragment, flags=re.S | re.I)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    txt = html_lib.unescape(txt)
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def extract_detail_body(html_text, link=""):
+    """从详情页 HTML 中提取公告正文纯文本（仅做原文搬运，不做推测）。"""
+    if not html_text or (len(html_text) < 400 and "window.location" in html_text):
+        return ""
+
+    if HAS_BS4 and BeautifulSoup is not None:
+        try:
+            soup = BeautifulSoup(html_text, "html.parser")
+            for tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
+                tag.decompose()
+            node = None
+            for sel in ("div.detail-main", "div.article-content", "div.news-content", "div.content", "article", "main"):
+                node = soup.select_one(sel)
+                if node:
+                    break
+            txt = (node.get_text(" ", strip=True) if node else soup.get_text(" ", strip=True))
+            return re.sub(r"\s+", " ", html_lib.unescape(txt)).strip()
+        except Exception:  # noqa: BLE001
+            pass
+
+    if "gaoxiaojob.com" in (link or ""):
+        m = re.search(
+            r'<div[^>]*class="[^"]*detail-main[^"]*"[^>]*>(.*?)<div[^>]*class="[^"]*(?:attachment-main-row|detail-emit|text-heat|right-content)',
+            html_text,
+            re.S | re.I,
+        )
+        if m:
+            return _clean_html_fragment(m.group(1))
+
+    for pat in (
+        r"<article\b[^>]*>(.*?)</article>",
+        r"<main\b[^>]*>(.*?)</main>",
+        r'<div[^>]*class="[^"]*(?:detail-main|article-content|news-content|content)[^"]*"[^>]*>(.*?)</div>',
+        r"<body\b[^>]*>(.*?)</body>",
+    ):
+        m = re.search(pat, html_text, re.S | re.I)
+        if m:
+            txt = _clean_html_fragment(m.group(1))
+            if len(txt) >= 60:
+                return txt
+    return ""
+
+
+def _excerpt_body(body):
+    """去掉站点头部栏目元数据后截取摘要，方便卡片展示公告核心内容。"""
+    s = (body or "").strip()
+    m = re.search(r"(?:展开\s*)?公告详情\s*(.+)$", s)
+    if m:
+        s = m.group(1).strip()
+    return s[:240].strip()
+
+
+def needs_unit_or_title(job):
+    """判断该条是否缺少单位名或标题残缺。"""
     unit = (job.get("unit") or "").strip()
     title = (job.get("title") or "").strip()
     if unit in EMPTY_UNIT:
         return True
-    # 标题里既没有单位名也没有具体岗位词，只有年份+泛称 → 也是残缺
     if len(title) < 14 and re.match(r"^20\d{2}年.*(招聘|公告|启事|简章)", title):
         return True
     return False
 
 
-def enrich_one(job, profile=None):
+def is_postdoc_job(job):
+    t = " ".join(str(job.get(k) or "") for k in ("title", "category", "requirements", "description"))
+    return job.get("category") == "博士后" or "博士后" in t or "postdoc" in t.lower()
+
+
+def needs_enrich(job):
+    """需要回源补全：单位缺失/标题残缺，或尚未核验正文的博士后岗位。"""
+    if needs_unit_or_title(job):
+        return True
+    if is_postdoc_job(job) and not job.get("detailChecked"):
+        return True
+    return False
+
+
+def enrich_one(job, profile=None, user_agent=None):
     """回源补全一条。返回 (是否有改动, 变更说明)。"""
     link = job.get("link", "")
     enc = None
@@ -118,12 +197,13 @@ def enrich_one(job, profile=None):
         if dom in link:
             enc = e
             break
-    html = http_get(link, timeout=20, retries=1, encoding=enc)
-    if not html:
+    html = http_get(link, timeout=20, retries=1, user_agent=user_agent, encoding=enc)
+    if not html or (len(html) < 400 and "window.location" in html):
         return False, "页面不可达，保持原样"
 
     title_page = page_title(html)
     h1 = page_h1(html)
+    body = extract_detail_body(html, link)
     changed = []
 
     # 单位名：单位专区页的 h1 就是单位名（逐字取自页面）
@@ -141,14 +221,38 @@ def enrich_one(job, profile=None):
             changed.append(f"标题←{cand[:26]}…")
             break
 
+    # 博士后正文补全与类型判定
+    if body and is_postdoc_job(job):
+        job["detailChecked"] = True
+        cur_desc = (job.get("description") or "").strip()
+        if not cur_desc or cur_desc in cur_title or cur_title in cur_desc:
+            excerpt = _excerpt_body(body)
+            if len(excerpt) > len(cur_desc):
+                job["description"] = excerpt
+                changed.append("补全正文摘要")
+        full_text = " ".join(
+            str(x) for x in (job.get("title", ""), job.get("unit", ""), job.get("description", ""), body)
+        )
+        ptypes, pevidence = extract_postdoc_info(full_text, category=job.get("category", ""))
+        if ptypes != job.get("postdocTypes", []):
+            if ptypes:
+                job["postdocTypes"] = ptypes
+                changed.append("博后类型←" + "/".join(ptypes))
+            else:
+                job.pop("postdocTypes", None)
+        if pevidence:
+            job["postdocEvidence"] = pevidence
+        if not changed:
+            changed.append("已核验正文")
+
     if not changed:
         return False, "页面无更完整信息，保持原样"
 
-    apply_derived_fields(job, profile)
+    apply_derived_fields(job, profile, extra_text=body)
     return True, "；".join(changed)
 
 
-def apply_derived_fields(job, profile):
+def apply_derived_fields(job, profile, extra_text=""):
     """按当前的 title / unit / description 重算所有派生字段。
 
     只读已有文本、只写派生结果，不新增任何原文没有的信息。
@@ -189,11 +293,27 @@ def apply_derived_fields(job, profile):
     job["featured"] = job["matchScore"] >= profile.get("thresholds", {}).get("featuredScore", 82)
     job["coreDirection"] = direction_bonus(text, profile) >= 6
 
+    pt_text = " ".join(
+        str(job.get(k) or "")
+        for k in ("title", "unit", "requirements", "description", "direction", "category", "talentPlan", "postdocEvidence")
+    )
+    if extra_text:
+        pt_text = pt_text + " " + extra_text
+    ptypes, pevidence = extract_postdoc_info(pt_text, category=job.get("category", ""))
+    if ptypes:
+        job["postdocTypes"] = ptypes
+    else:
+        job.pop("postdocTypes", None)
+    if pevidence:
+        job["postdocEvidence"] = pevidence
+
 
 def run(jobs, dry_run=False, max_items=60, delay=0.8, profile=None):
     all_targets = [j for j in jobs if needs_enrich(j)]
+    # 单位缺失/残缺标题优先，其次未核验正文的博士后岗位
+    all_targets.sort(key=lambda j: (0 if needs_unit_or_title(j) else 1, -int(j.get("matchScore") or 0)))
     pending = len(all_targets)
-    print(f"  待补全 {pending} 条（单位缺失/标题残缺）")
+    print(f"  待补全 {pending} 条（单位缺失/残缺标题或未核验正文的博士后）")
     if not all_targets:
         return 0, jobs
 
@@ -201,10 +321,11 @@ def run(jobs, dry_run=False, max_items=60, delay=0.8, profile=None):
     if len(targets) < pending:
         print(f"  本次最多处理 {max_items} 条，其余下次继续")
 
+    ua = _load_user_agent()
     fixed = 0
     for i, j in enumerate(targets, 1):
         try:
-            ok, msg = enrich_one(j, profile)
+            ok, msg = enrich_one(j, profile, user_agent=ua)
         except Exception as e:  # noqa: BLE001
             ok, msg = False, f"异常：{e}"
         if ok:

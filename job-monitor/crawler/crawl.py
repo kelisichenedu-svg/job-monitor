@@ -111,14 +111,16 @@ def is_noise(title, link=""):
 def _richness(job):
     """衡量一条记录的信息完整度：同指纹归并时用，挑「信息最全」的那条留下来。
 
-    优先级：单位名完整（不是「详见公告」）> 单位名更长 > 有描述 > 匹配度更高。
-    这样多源抓到的同一岗位不会随机留一条残缺的。
+    优先级：单位名完整（不是「详见公告」）> 单位名更长 > 已抓取正文 > 有博后类型 > 描述更长 > 匹配度更高。
+    这样多源抓到的同一岗位不会随机留一条残缺的，也不会让新抓的纯标题条目覆盖已补全正文的条目。
     """
     unit = (job.get("unit") or "").strip()
     return (
         0 if unit in ("", "详见公告", "详见正文", "未命名") else 1,
         len(unit),
-        1 if (job.get("description") or "").strip() else 0,
+        1 if job.get("detailChecked") else 0,
+        1 if job.get("postdocTypes") else 0,
+        len((job.get("description") or "").strip()),
         int(job.get("matchScore") or 0),
         len(job.get("title") or ""),   # 同分时选标题更长的（信息量更大）
     )

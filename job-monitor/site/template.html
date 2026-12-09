@@ -85,7 +85,6 @@ input[type=search]{flex:1;min-width:150px}
 .b-purple{background:linear-gradient(135deg,#7C3AED,#6366F1)}
 .b-cyan{background:linear-gradient(135deg,#0891B2,#06B6D4)}
 .b-teal{background:linear-gradient(135deg,#14B8A6,#22D3EE)}
-.b-indigo{background:linear-gradient(135deg,#4F46E5,#818CF8)}
 
 /* ---------- 分组标题 ---------- */
 .gtitle{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;margin:18px 0 10px;color:var(--ink)}
@@ -284,7 +283,6 @@ function svg(name, size, color, sw){
 var TABS = [
   {k:'featured', n:'今日推荐',  i:'fire',     c:'b-blue',   d:'按你的背景（肿瘤学博士）自动挑选的高价值岗位，仅含深圳/广州'},
   {k:'fav',      n:'我的收藏',  i:'star',     c:'b-amber',  d:'你收藏的岗位，仅保存在本机浏览器，不会上传'},
-  {k:'clinical', n:'临床博士后', i:'hospital', c:'b-indigo', d:'临床 / 医学方向博士后岗位，优先肿瘤相关，覆盖深圳/广州'},
   {k:'sz',       n:'深圳专区',  i:'pin',      c:'b-cyan',   d:'深圳本地岗位，地域优先级最高'},
   {k:'first',    n:'第一志愿',  i:'cup',      c:'b-rose',   d:'三甲医院与高校正式岗位，要求博士学历，平台与稳定性最优'},
   {k:'second',   n:'第二志愿',  i:'school',   c:'b-orange', d:'二甲医院、专科院校、事业单位，门槛相对友好'},
@@ -338,7 +336,6 @@ function tabFiltered(){
   var list = baseFiltered();
   if(state.tab==='all')      return list;
   if(state.tab==='featured') return list.filter(isFeaturedShown);
-  if(state.tab==='clinical') return list.filter(isClinicalPostdoc);
   if(state.tab==='first')    return list.filter(isFirst);
   if(state.tab==='second')   return list.filter(isSecond);
   if(state.tab==='third')    return list.filter(isThird);
@@ -386,9 +383,11 @@ function cardHTML(j){
   var open = !!state.open[j.id];
   var s = j.matchScore||0;
   var detail = '';
+  var ptTags = jobTypeTags(j);
   if(open){
     detail =
       '<div class="cdetail">'+
+        (ptTags.length?'<div class="dl"><b>博士后类型</b><p>'+esc(ptTags.join('、'))+(j.postdocEvidence?'（原文依据：'+esc(j.postdocEvidence)+'）':'')+'</p></div>':'')+
         '<div class="dl"><b>岗位描述</b><p>'+esc(j.description)+'</p></div>'+
         '<div class="dl"><b>任职要求</b><p>'+esc(j.requirements)+'</p></div>'+
         '<div class="dl"><b>推荐理由</b><p>'+esc(j.reason)+'</p></div>'+
@@ -407,6 +406,7 @@ function cardHTML(j){
           '<div class="cunit">'+svg('map',12,'#64748B')+esc(j.unit)+
             '<span class="badge">'+esc(j.unitTag||'未分类')+'</span>'+
             '<span class="badge">'+esc(j.category||'')+'</span>'+
+            ptTags.map(function(pt){ return '<span class="badge star">'+esc(pt)+'</span>'; }).join('')+
             ((j.matchScore||0)>=STAR_SCORE?'<span class="badge star">重点推荐</span>':'')+
           '</div>'+
         '</div>'+
@@ -429,21 +429,32 @@ function isFeatured(j){ return !!j.featured; }
 /* 今日推荐范围（用户硬性要求）：当前只收录深圳 / 广州 */
 function inYueMin(j){ return j.city==='深圳' || j.city==='广州'; }
 function isFeaturedShown(j){ return isFeatured(j) && inYueMin(j); }
-/* 岗位类型标签：一个岗位可同时属于多类；判定全部基于岗位原文关键词，不做任何推测。
-   只有确实含“博士后”信号的岗位才打这些标签，供筛选器与“临床博士后”Tab 共用同一口径。 */
-var JOB_TYPES = ['临床博士后','课题组博士后','科研博士后','其它博士后'];
+/* 岗位类型标签：只展示两类（并轨规培博后 / 定岗博后），全部依据原文表述，不做推测。
+   优先使用后端抓取详情页正文后写入的 j.postdocTypes；无该字段时按同口径规则兜底判定。 */
+var JOB_TYPES = ['并轨规培博后', '定岗博后'];
+var _NEG_GP_RE = /(?:未列|未提|不涉及|无需|不需要|不要求|不作要求|非硬性|免除?|不参加|不用|不必|无须|已取得|已获得|已完成|须取得|需取得|须具有|具有|持有|具备|有)[^，,]{0,14}(?:规培|住培|住院医师规范化培训)|(?:规培|住培|住院医师规范化培训)(?:证|合格证|合格|经历)?(?:非硬性|不作要求|不限|亦可|优先)|(?:非|不|未|无须|无需)[^，,]{0,6}并轨/g;
+var _POS_GP_RE = /并轨|(?:参加|纳入|进入|结合|同步|同时|进行|开展|含\d*年?)[^，,。；;]{0,12}(?:规培|住培|住院医师规范化培训)|(?:规培|住培|住院医师规范化培训)[^，,。；;]{0,10}(?:并轨|同步|培养|一体化)|(?:规培|住培)(?:博士后|博后)/;
+var _EXCL_DG_RE = /优先|择优|机会|有望|可能|倾斜|竞聘|公开招聘|如获批|经考核优秀|成果突出|条件优秀|业绩突出|安家费|生活补助|生活补贴|奖励补贴|留深|留穗|留粤|留厦|留杭|留苏|留宁|留锡|不定岗|无定岗|不保证|不承诺|不直接|非定岗|不包|不能留|不予留|不留院|不转聘/;
+var _POS_DG_RE = /定岗|留院定岗|直接留院|直接留校|直接留岗|直接转聘|直接入编|直接聘用|直接调入|留院工作|留岗工作|出站[后即]?直接?留[院校岗]|期满[可即]?留[院校岗]/;
 function jobTypeTags(j){
-  var t = (j.title||'')+' '+(j.unit||'')+' '+(j.requirements||'')+' '+(j.description||'')+' '+(j.direction||'')+' '+(j.category||'');
-  if(t.indexOf('博士后')<0 && j.category!=='博士后') return [];
+  if(Array.isArray(j.postdocTypes)) return j.postdocTypes;
+  var t = [j.title,j.unit,j.requirements,j.description,j.direction,j.category,j.talentPlan,j.postdocEvidence].join(' ');
+  if(t.indexOf('博士后')<0 && t.toLowerCase().indexOf('postdoc')<0 && j.category!=='博士后') return [];
   var tags=[];
-  if(/临床|医院|医师|医生|医学|肿瘤|病理|影像|检验|麻醉|护理|口腔|中医/.test(t)) tags.push('临床博士后');
-  if(/课题组|研究组|实验室|团队/.test(t)) tags.push('课题组博士后');
-  if(/科研|研究员|研究方向|基础研究|科学研究/.test(t)) tags.push('科研博士后');
-  if(!tags.length) tags.push('其它博士后');
+  var clauses = t.split(/[。；;！!\n]+/);
+  for(var i=0;i<clauses.length;i++){
+    var subs = clauses[i].split(/[，,]+/);
+    for(var k=0;k<subs.length;k++){
+      var s = subs[k].trim();
+      if(!s) continue;
+      var sClean = s.replace(_NEG_GP_RE, ' ');
+      if(tags.indexOf('并轨规培博后')===-1 && _POS_GP_RE.test(sClean)) tags.push('并轨规培博后');
+      if(tags.indexOf('定岗博后')===-1 && !_EXCL_DG_RE.test(s) && _POS_DG_RE.test(s)) tags.push('定岗博后');
+    }
+    if(tags.length===2) break;
+  }
   return tags;
 }
-/* 临床博士后：复用上面的标签口径，确保筛选器与 Tab 完全一致 */
-function isClinicalPostdoc(j){ return jobTypeTags(j).indexOf('临床博士后') !== -1; }
 /* 数据来源声明：所有岗位均来自公开网络抓取，每条都带原文链接可点回核验 */
 function renderProvenance(){
   var m = META||{};
@@ -541,15 +552,15 @@ function docHTML(){
     '<p style="color:#64748B;font-size:13px">匹配度分档以筛选栏下拉框显示为准。</p>'+
     '<h3>岗位类型筛选</h3>'+
     '<ul>'+
-      '<li>在筛选栏「岗位类型」中可按 临床博士后 / 课题组博士后 / 科研博士后 / 其它博士后 过滤</li>'+
-      '<li>一个岗位可能同时命中多类（如既在课题组又偏临床），属正常；判定仅依据岗位原文关键词，不做推测</li>'+
+      '<li><b>并轨规培博后</b>（定不定岗都行）：博士后与住院医师规范化培训（规培/住培/临床并轨）同步培养的岗位</li>'+
+      '<li><b>定岗博后</b>（并不并轨都行）：原文明确可直接留院/留校/定岗工作的岗位（不含「优先」「择优」「留任机会」及城市留深/留穗补贴）</li>'+
+      '<li>同一岗位若同时满足两项会同时命中；判定仅依据公告原文（含后台回源提取的详情正文），不做推测</li>'+
     '</ul>'+
     '<h3>志愿梯度说明</h3>'+
     '<ul>'+
       '<li>第一志愿：三甲医院 / 高校且要求博士</li>'+
       '<li>第二志愿：二甲医院 / 专科院校 / 事业单位</li>'+
       '<li>第三志愿：生物医药企业等产业界机会</li>'+
-      '<li>临床博士后：临床 / 医学方向且明确招博士后，优先肿瘤相关</li>'+
       '<li>深圳专区：城市为深圳的全部岗位</li>'+
     '</ul>'+
     '<h3>数据更新</h3>'+
@@ -587,7 +598,7 @@ function initFilterOptions(){
     var o=document.createElement('option'); o.value=c; o.textContent=c; cs.appendChild(o);
   });
 
-  // 岗位类型选项：固定四类，附命中数量；一个岗位可同时属于多类，数量会有重叠，属正常
+  // 岗位类型选项：仅保留「并轨规培博后」「定岗博后」，附命中数量（可同时命中两类）
   var jt = document.getElementById('fJobType');
   JOB_TYPES.forEach(function(t){
     var n = JOBS.filter(function(j){ return jobTypeTags(j).indexOf(t)!==-1; }).length;
