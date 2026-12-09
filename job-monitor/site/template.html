@@ -281,21 +281,20 @@ function svg(name, size, color, sw){
 
 /* ================= Tab 定义 ================= */
 var TABS = [
-  {k:'featured', n:'今日推荐',  i:'fire',     c:'b-blue',   d:'按你的背景（肿瘤学博士）自动挑选的高价值岗位，仅含深圳/广州'},
+  {k:'all',      n:'全部岗位',  i:'list',     c:'',         d:'所有已收录岗位（仅深圳/广州），按匹配度排序'},
   {k:'fav',      n:'我的收藏',  i:'star',     c:'b-amber',  d:'你收藏的岗位，仅保存在本机浏览器，不会上传'},
   {k:'sz',       n:'深圳专区',  i:'pin',      c:'b-cyan',   d:'深圳本地岗位，地域优先级最高'},
   {k:'first',    n:'第一志愿',  i:'cup',      c:'b-rose',   d:'三甲医院与高校正式岗位，要求博士学历，平台与稳定性最优'},
   {k:'second',   n:'第二志愿',  i:'school',   c:'b-orange', d:'二甲医院、专科院校、事业单位，门槛相对友好'},
   {k:'third',    n:'第三志愿',  i:'flask',    c:'b-purple', d:'生物医药企业与医药类岗位，作为产业界机会储备'},
   {k:'other',    n:'其它',      i:'tag',      c:'b-teal',   d:'博士后通道及要求博士的其它岗位'},
-  {k:'all',      n:'全部岗位',  i:'list',     c:'',         d:'所有已收录岗位（仅深圳/广州），按匹配度排序'},
   {k:'doc',      n:'使用说明',  i:'book',     c:'',         d:''}
 ];
 
 
 /* ================= 状态与阈值 ================= */
 var PAGE_STEP = 60;   // 每屏渲染条数，避免几百张卡片一次性进 DOM 拖慢手机
-var state = {tab:'featured', city:'', category:'', jobType:'', match:'', kw:'', open:{}, limit:PAGE_STEP};
+var state = {tab:'all', city:'', category:'', jobType:'', match:'', kw:'', open:{}, limit:PAGE_STEP};
 var STAR_SCORE = /*__STAR_SCORE__*/90;   // 由 build.py 从 config/profile.json 注入，勿手改
 /* 匹配度四档阈值：同样来自 config/profile.json 的 thresholds.matchTiers。
    页面上的分档颜色、筛选器选项、后端 matchLabel 三处共用这一份，避免口径打架。 */
@@ -335,7 +334,6 @@ function isThird(j){
 function tabFiltered(){
   var list = baseFiltered();
   if(state.tab==='all')      return list;
-  if(state.tab==='featured') return list.filter(isFeaturedShown);
   if(state.tab==='first')    return list.filter(isFirst);
   if(state.tab==='second')   return list.filter(isSecond);
   if(state.tab==='third')    return list.filter(isThird);
@@ -346,12 +344,6 @@ function tabFiltered(){
 }
 function groupsFor(){
   var list = tabFiltered();
-  if(state.tab==='featured'){
-    var shown = list.filter(isFeaturedShown);
-    var star = shown.filter(function(j){ return (j.matchScore||0) >= STAR_SCORE; });
-    var rest = shown.filter(function(j){ return (j.matchScore||0) < STAR_SCORE; });
-    return [{t:'重点推荐', i:'star', items:star}, {t:'其他推荐', i:'fire', items:rest}];
-  }
   if(state.tab==='first'){
     return [
       {t:'医院', i:'hospital', items:list.filter(function(j){ return j.category==='医院'; })},
@@ -479,7 +471,7 @@ function renderStats(){
   var cityCount = {}; JOBS.forEach(function(j){ if(j.city&&j.city!=='未知') cityCount[j.city]=1; });
   var items = [
     {n:JOBS.length, l:'收录岗位'},
-    {n:JOBS.filter(isFeaturedShown).length, l:'今日推荐'},
+    {n:JOBS.filter(function(j){return (j.matchScore||0)>=MT.excellent;}).length, l:'极高匹配'},
     {n:Object.keys(cityCount).length, l:'覆盖城市'},
     {n:(META&&META.coreDirection)||JOBS.filter(function(j){return j.coreDirection;}).length, l:'肿瘤方向'}
   ];
