@@ -1,12 +1,12 @@
 {
-  "total": 1178,
-  "new": 1,
+  "total": 1193,
+  "new": 15,
   "expiredRemoved": 0,
-  "noiseRemoved": 113,
+  "noiseRemoved": 94,
   "provinces": 1,
-  "updatedAt": "2026-12-19 01:59:39",
+  "updatedAt": "2026-12-20 01:51:03",
   "sourcesActive": 15,
   "stale": false,
-  "highMatch": 60,
-  "coreDirection": 88
+  "highMatch": 61,
+  "coreDirection": 92
 }
